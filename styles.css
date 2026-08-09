@@ -1,0 +1,354 @@
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --card-aspect: 0.713;
+  --card-radius: 4.55% / 3.5%;
+  --text-primary: #f7f3ea;
+  --accent: #77f7d4;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: #111318;
+  color: var(--text-primary);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+main {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 56px 28px;
+}
+
+.card {
+  width: min(72vw, 340px);
+  aspect-ratio: var(--card-aspect);
+  border-radius: var(--card-radius);
+  perspective: 600px;
+}
+
+.card__rotator {
+  --tilt-left-right: 0deg;
+  --tilt-up-down: 0deg;
+  --pointer-x: 50%;
+  --pointer-y: 50%;
+  --pointer-from-center: 0;
+  --effect-intensity: 0;
+  --background-x: 50%;
+  --background-y: 50%;
+  --space: 6%;
+  --angle: 133deg;
+  /* Local foil texture (downloaded from poke-holo.simey.me/img/vmaxbg.jpg) */
+  --foil: url("assets/foil.jpeg");
+  --imgsize: 60% 30%;
+
+  width: 100%;
+  height: 100%;
+  display: grid;
+  border-radius: inherit;
+  transform: rotateY(var(--tilt-left-right)) rotateX(var(--tilt-up-down));
+  transform-origin: center;
+  will-change: transform;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42), 0 4px 12px rgba(0, 0, 0, 0.34);
+}
+
+.card__front,
+.card__front > * {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.card__front {
+  display: grid;
+  overflow: hidden;
+}
+
+.card__front img {
+  display: block;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+}
+
+.card__shine {
+  display: grid;
+  background-image: var(--foil),
+    repeating-linear-gradient(
+      -33deg,
+      hsl(2, 70%, 47%) calc(var(--space) * 1),
+      hsl(228, 60%, 64%) calc(var(--space) * 2),
+      hsl(176, 55%, 39%) calc(var(--space) * 3),
+      hsl(123, 68%, 35%) calc(var(--space) * 4),
+      hsl(283, 75%, 57%) calc(var(--space) * 5),
+      hsl(2, 70%, 47%) calc(var(--space) * 6)
+    ),
+    repeating-linear-gradient(
+      var(--angle),
+      hsla(227, 53%, 12%, 0.5) 0%,
+      hsl(180, 10%, 50%) 2.5%,
+      hsl(83, 50%, 35%) 5%,
+      hsl(180, 10%, 50%) 7.5%,
+      hsla(227, 53%, 12%, 0.5) 10%,
+      hsla(227, 53%, 12%, 0.5) 15%
+    ),
+    radial-gradient(
+      farthest-corner circle at var(--pointer-x) var(--pointer-y),
+      hsla(189, 76%, 77%, 0.6) 0%,
+      hsla(147, 59%, 77%, 0.6) 25%,
+      hsla(271, 55%, 69%, 0.6) 50%,
+      hsla(355, 56%, 72%, 0.6) 75%
+    );
+  background-size: var(--imgsize), 1100% 1100%, 600% 600%, 200% 200%;
+  background-blend-mode: difference, luminosity, soft-light, normal;
+  mix-blend-mode: color-dodge;
+  background-position: center, var(--background-x) var(--background-y),
+    var(--background-x) var(--background-y),
+    var(--background-x) var(--background-y);
+  opacity: var(--effect-intensity);
+  filter: brightness(calc((var(--pointer-from-center) * 0.4) + 0.4)) contrast(2)
+    saturate(1);
+}
+
+.card__shine::after {
+  --sunpillar-1: hsl(2, 100%, 73%);
+  --sunpillar-2: hsl(53, 100%, 69%);
+  --sunpillar-3: hsl(93, 100%, 69%);
+  --sunpillar-4: hsl(176, 100%, 76%);
+  --sunpillar-5: hsl(228, 100%, 74%);
+  --sunpillar-6: hsl(283, 100%, 73%);
+
+  content: "";
+  grid-area: 1/1;
+  border-radius: inherit;
+
+  background-image: repeating-linear-gradient(
+      0deg,
+      var(--sunpillar-6) calc(var(--space) * 1),
+      var(--sunpillar-1) calc(var(--space) * 2),
+      var(--sunpillar-2) calc(var(--space) * 3),
+      var(--sunpillar-3) calc(var(--space) * 4),
+      var(--sunpillar-4) calc(var(--space) * 5),
+      var(--sunpillar-5) calc(var(--space) * 6),
+      var(--sunpillar-6) calc(var(--space) * 7)
+    ),
+    repeating-linear-gradient(
+      var(--angle),
+      #0e152e 0%,
+      hsl(180, 10%, 60%) 3.8%,
+      hsl(180, 29%, 66%) 4.5%,
+      hsl(180, 10%, 60%) 5.2%,
+      #0e152e 10%,
+      #0e152e 12%
+    );
+  background-blend-mode: hue, normal;
+  background-size: 200% 700%, 300% 100%;
+  background-position: 0% var(--background-y),
+    var(--background-x) var(--background-y);
+  mix-blend-mode: lighten;
+  opacity: calc(
+    (0.3 * var(--effect-intensity)) + var(--effect-intensity) *
+      var(--pointer-from-center) * 0.5
+  );
+}
+
+.card__glare {
+  background-image: radial-gradient(
+    farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    hsla(0, 0%, 100%, 0.75) 0%,
+    hsl(0, 0%, 0%) 120%
+  );
+  mix-blend-mode: hard-light;
+  opacity: calc(
+    (0.2 * var(--effect-intensity)) + var(--effect-intensity) *
+      var(--pointer-from-center) * 0.8
+  );
+}
+
+@media (max-width: 880px) {
+  main {
+    overflow: visible;
+    padding: 42px 22px;
+  }
+
+  .card {
+    width: min(78vw, 340px);
+  }
+}
+
+@media (max-height: 640px) and (min-width: 881px) {
+  main {
+    padding-top: 28px;
+    padding-bottom: 28px;
+  }
+}
+
+/* ---- 卡牌选择器（右下角折叠菜单） ---- */
+.picker {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.picker__toggle {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid rgba(247, 243, 234, 0.16);
+  border-radius: 50%;
+  background: rgba(17, 19, 24, 0.85);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  color: var(--accent);
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: transform 180ms ease, background 180ms ease;
+}
+
+.picker__toggle:hover {
+  transform: translateY(-1px);
+  background: rgba(17, 19, 24, 0.95);
+}
+
+.picker__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  width: 264px;
+  background: rgba(17, 19, 24, 0.92);
+  border: 1px solid rgba(247, 243, 234, 0.14);
+  border-radius: 14px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease, visibility 180ms;
+}
+
+.picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.picker.is-open .picker__panel {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.picker__label {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(247, 243, 234, 0.66);
+}
+
+.picker__upload {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #0e1513;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.picker__upload:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.picker__presets {
+  display: grid;
+  grid-template-columns: repeat(5, 40px);
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(247, 243, 234, 0.14);
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(247, 243, 234, 0.22) transparent;
+}
+
+.picker__presets::-webkit-scrollbar {
+  width: 8px;
+}
+
+.picker__presets::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.picker__presets::-webkit-scrollbar-thumb {
+  background: rgba(247, 243, 234, 0.22);
+  border-radius: 4px;
+}
+
+.picker__presets::-webkit-scrollbar-thumb:hover {
+  background: rgba(247, 243, 234, 0.4);
+}
+
+.picker__preset {
+  width: 40px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  background: none;
+  cursor: pointer;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.picker__preset img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.picker__preset:hover {
+  transform: translateY(-2px);
+}
+
+.picker__preset.is-active {
+  border-color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .picker {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .picker__panel {
+    width: min(264px, calc(100vw - 56px));
+  }
+
+  .picker__presets {
+    grid-template-columns: repeat(4, 40px);
+  }
+}

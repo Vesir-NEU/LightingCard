@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lighting Card — Interactive Holo Effect</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main>
+    <div class="card">
+      <div class="card__rotator">
+        <div class="card__front">
+          <img src="assets/zhugeliang.png" alt="三国杀 诸葛亮 卡牌" />
+          <div class="card__shine"></div>
+          <div class="card__glare"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="picker" id="picker" aria-label="卡牌选择器">
+    <div class="picker__panel">
+      <div class="picker__head">
+        <span class="picker__label">选择卡牌</span>
+        <button class="picker__upload" id="pick-btn" type="button">上传图片</button>
+      </div>
+      <input type="file" id="file-input" accept="image/*" hidden />
+      <div class="picker__presets" id="presets"></div>
+    </div>
+    <button class="picker__toggle" id="picker-toggle" type="button" aria-expanded="false" aria-label="卡牌选择菜单" title="卡牌选择">🎴</button>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
