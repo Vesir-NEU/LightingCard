@@ -30,7 +30,21 @@ main {
   width: min(72vw, 340px);
   aspect-ratio: var(--card-aspect);
   border-radius: var(--card-radius);
+  position: relative;
+}
+
+/* 所有槽位都承载同一种 CardView；槽位本身只负责布局。 */
+.card-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* 显式圆角：避免 moveToStage 挂到舞台后 inherit 丢失圆角（舞台无圆角） */
+  border-radius: var(--card-radius);
   perspective: 600px;
+  transform-style: preserve-3d;
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
 }
 
 .card__rotator {
@@ -351,4 +365,78 @@ main {
   .picker__presets {
     grid-template-columns: repeat(4, 40px);
   }
+}
+
+/* ---- 轮播式卡牌切换 ---- */
+.carousel {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 3vw, 44px);
+}
+
+.carousel__side {
+  position: relative;
+  width: clamp(60px, 16vw, 104px);
+  aspect-ratio: var(--card-aspect);
+  border-radius: 8px;
+  overflow: hidden;
+  opacity: 0.5;
+  filter: brightness(0.72) saturate(0.85);
+  cursor: pointer;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.3);
+  transition: opacity 260ms ease, filter 260ms ease, transform 260ms ease;
+}
+
+.carousel__side img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.carousel__side--prev {
+  transform: rotate(-2deg);
+}
+
+.carousel__side--next {
+  transform: rotate(2deg);
+}
+
+.carousel__side:hover {
+  opacity: 1;
+  filter: brightness(1) saturate(1);
+  transform: rotate(0deg) translateY(-4px);
+}
+
+/* 最外层远景卡：更小、模糊化、不可点击 */
+.carousel__side--far {
+  width: clamp(44px, 11vw, 72px);
+  opacity: 0.28;
+  filter: blur(2px) brightness(0.6) saturate(0.7);
+  cursor: default;
+  pointer-events: none;
+  transform: translateY(10px);
+}
+
+.carousel__side--far:hover {
+  opacity: 0.28;
+  filter: blur(2px) brightness(0.6) saturate(0.7);
+  transform: translateY(10px);
+}
+
+@media (max-width: 880px) {
+  .carousel__side {
+    display: none;
+  }
+}
+
+/* FLIP 舞台：动画时挂载的仍是原来的 CardView 节点，不创建第二套卡片。 */
+.card-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 60;
+  pointer-events: none;
 }
