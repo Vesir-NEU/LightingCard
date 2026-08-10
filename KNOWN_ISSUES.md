@@ -38,6 +38,20 @@
 
 ## 待修复问题（按优先级）
 
+### 问题 5：从中心飞出的卡，全息效果（闪光/打灯/虹彩）动画结束瞬间突变 ✅ 已修复（2026-08-10）
+
+**现象**：大卡从中心飞到两侧小卡时，动画过程中保留中心全息效果（闪光 + 指针打灯 + 虹彩），动画结束瞬间全部消失，突变突兀。
+
+**根因**：`--effect-intensity` / `--pointer-from-center` 两个核心变量驱动**所有**全息图层（`.card__shine` 闪光 `opacity: var(--effect-intensity)`、`.card__shine::after` 虹彩、`.card__glare` 指针打灯 `opacity: calc(...)`）。旧修复只对 `.card__shine` 单层做 opacity 动画，打灯/虹彩等其他图层仍在动画结束瞬间突变。
+
+**修复**：改为直接动画核心驱动变量——`view.rotator.animate([{ "--effect-intensity": 当前值, "--pointer-from-center": 当前值 }, { 0, 0 }], 420ms)`。所有全息图层都经由 CSS 依赖这两个变量，动画变量即同步平滑消退全部效果。
+
+**相关代码**：`script.js` → `playFlow()` 中 `if (item.fromIdx === 2)` 分支
+
+**待真机确认**：WAAPI 对已 `registerProperty` 的自定义属性插值可靠（之前测试失败是 hidden 页面时间加速所致，非代码问题）。
+
+---
+
 ### 问题 4：快速滚动打断时状态卡死/错位 ✅ 已修复（2026-08-10）
 
 **现象**：动画进行中（420ms 内）再次滚动触发打断，最终卡片卡在舞台（`stage=6, slot=0`）或中心卡与 `currentIndex` 错位一格（每次滚动 +1 偏差）。

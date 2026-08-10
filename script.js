@@ -586,7 +586,16 @@ function playFlow(direction) {
     }
     const fromVisual = getCardVisualState(item.fromIdx < 0 ? item.toIdx : item.fromIdx);
     const toVisual = getCardVisualState(item.toIdx < 0 ? item.fromIdx : item.toIdx);
-    applyCardVisualState(view, fromVisual);
+    // 动画中中心卡的全息变量由弹簧系统实时驱动（跟随鼠标），
+    // 初始直接同步弹簧当前值，避免闪光“动画结束才补上”
+    if (item.target === "center") {
+      // 先读取当前弹簧值（此时 centerRotator 还是旧中心卡），再应用到飞向中心的卡
+      const liveState = getCardVisualState(2);
+      applyCardVisualState(view, liveState);
+      centerRotator = view.rotator;
+    } else {
+      applyCardVisualState(view, fromVisual);
+    }
 
     const fromFar = isFar(item.fromIdx);
     const toFar = isFar(item.toIdx);
@@ -623,10 +632,23 @@ function playFlow(direction) {
       { transform: tiltTransform(toPose), offset: 1 }
     ], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
 
-    view.rotator.animate([
-      effectKeyframe(fromVisual),
-      effectKeyframe(toVisual)
-    ], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+    // 从中心飞出的卡：闪光（.card__shine）、虹彩（.card__shine::after）、
+    // 指针打灯（.card__glare）等所有全息渲染效果都由
+    // --effect-intensity / --pointer-from-center 两个核心变量驱动。
+    // 直接动画这两个变量从当前值平滑归 0，全部图层同步平滑消退，
+    // 避免动画结束瞬间闪光/打灯骤然消失造成突兀。
+    if (item.fromIdx === 2) {
+      view.rotator.animate([
+        {
+          "--effect-intensity": fromVisual["--effect-intensity"] || "0",
+          "--pointer-from-center": fromVisual["--pointer-from-center"] || "0"
+        },
+        {
+          "--effect-intensity": "0",
+          "--pointer-from-center": "0"
+        }
+      ], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+    }
   });
 
   // 记录当前轮 plan，打断时用于先应用角色重排
