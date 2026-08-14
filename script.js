@@ -44,6 +44,8 @@ class CardView {
     this.front.className = "card__front";
     this.img = document.createElement("img");
     this.img.alt = "三国杀卡牌";
+    this.img.decoding = "async";
+    this.img.draggable = false;
     this.shine = document.createElement("div");
     this.shine.className = "card__shine";
     this.glare = document.createElement("div");
@@ -70,6 +72,7 @@ class CardView {
   }
 
   setSource(src) {
+    if (this.src === src) return;
     this.src = src;
     this.img.src = src;
   }
@@ -374,15 +377,8 @@ function getCardSrc(index) {
 }
 
 function getRect(element) {
-  let x = 0;
-  let y = 0;
-  let node = element;
-  while (node && node.offsetParent) {
-    x += node.offsetLeft;
-    y += node.offsetTop;
-    node = node.offsetParent;
-  }
-  return { x, y, w: element.offsetWidth, h: element.offsetHeight };
+  const rect = element.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, w: rect.width, h: rect.height };
 }
 
 function wrapIndex(index) {
@@ -408,9 +404,11 @@ const CARD_VISUAL_VARIABLES = [
   "--foil", "--imgsize", "--space", "--angle", "--pointer-x", "--pointer-y",
   "--pointer-from-center", "--effect-intensity", "--background-x", "--background-y"
 ];
+const NORMAL_CARD_FILTER = "blur(0px) brightness(1) saturate(1)";
+const FAR_CARD_FILTER = "blur(2px) brightness(0.6) saturate(0.7)";
 
-function getCardVisualState(slotIndex) {
-  const sourceStyle = getComputedStyle(centerRotator);
+function getCardVisualState(slotIndex, sourceView = null) {
+  const sourceStyle = getComputedStyle(sourceView?.rotator || centerRotator);
   const state = {};
   CARD_VISUAL_VARIABLES.forEach((name) => {
     state[name] = sourceStyle.getPropertyValue(name).trim();
@@ -457,6 +455,39 @@ function tiltTransform(pose) {
   return `rotateY(${pose.tiltY}deg) rotateX(${pose.tiltX}deg)`;
 }
 
+function snapshotViewMotion(view) {
+  const rootStyle = getComputedStyle(view.root);
+  return {
+    rect: view.root.getBoundingClientRect(),
+    rootTransform: rootStyle.transform,
+    rotatorTransform: getComputedStyle(view.rotator).transform,
+    opacity: rootStyle.opacity,
+    filter: rootStyle.filter,
+    visual: getCardVisualState(2, view)
+  };
+}
+
+function interruptedRootTransform(target, snapshot) {
+  const rect = snapshot.rect;
+  const transform = snapshot.rootTransform;
+  let scaleX = 1;
+  let scaleY = 1;
+  let rotateZ = 0;
+
+  const matrixMatch = transform && transform.match(/^matrix\(([^)]+)\)$/);
+  if (matrixMatch) {
+    const values = matrixMatch[1].split(",").map(Number);
+    const [a, b, c, d] = values;
+    scaleX = Math.hypot(a, b) || 1;
+    scaleY = Math.hypot(c, d) || 1;
+    rotateZ = Math.atan2(b, a) * (180 / Math.PI);
+  }
+
+  const dx = rect.left + rect.width / 2 - (target.x + target.w / 2);
+  const dy = rect.top + rect.height / 2 - (target.y + target.h / 2);
+  return `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY}) rotate(${rotateZ}deg)`;
+}
+
 function cancelViewAnimations() {
   allCardViews.forEach((view) => {
     [view.root, view.rotator].forEach((element) => {
@@ -483,7 +514,7 @@ function renderViewStatic(key, view) {
   applyCardVisualState(view, getCardVisualState(slotIndex));
   const far = slotIndex === 0 || slotIndex === 4;
   view.root.style.opacity = far ? "0.28" : "1";
-  view.root.style.filter = far ? "blur(2px) brightness(0.6) saturate(0.7)" : "none";
+  view.root.style.filter = far ? FAR_CARD_FILTER : NORMAL_CARD_FILTER;
 }
 
 function syncCenterView() {
@@ -493,6 +524,8 @@ function syncCenterView() {
 }
 
 function commitFlow() {
+  resetWheelInput();
+  invalidateFlow();
   cancelViewAnimations();
   currentSlotViews.farL.setSource(getCardSrc(currentIndex - 2));
   currentSlotViews.left.setSource(getCardSrc(currentIndex - 1));
@@ -510,31 +543,32 @@ function canFlowAnimate() {
   return SLOT_ELS.right.getBoundingClientRect().width > 0;
 }
 
-function updateCarousel(direction = 0, instant = false) {
+function updateCarousel(direction = 0, instant = false, duration = null) {
   if (instant || !canFlowAnimate()) commitFlow();
-  else playFlow(direction);
+  else playFlow(direction, duration);
 }
 
-function makePlan(direction, rects, currentViews, sources) {
+function makePlan(direction, rects, currentViews, sources, interruptionSnapshots = null) {
   const gapX = Math.abs(rects[1].x - rects[0].x) || 100;
   const leftOut = { x: rects[0].x - gapX, y: rects[0].y, w: rects[0].w, h: rects[0].h };
   const rightIn = { x: rects[4].x + gapX, y: rects[4].y, w: rects[4].w, h: rects[4].h };
+  const startRect = (view, fallback) => interruptionSnapshots?.get(view)?.rect || fallback;
   const plan = direction > 0
     ? [
-        { view: currentViews[0], src: sources[0], from: rects[0], to: leftOut, fromIdx: 0, toIdx: -1 },
-        { view: currentViews[1], src: sources[1], from: rects[1], to: rects[0], fromIdx: 1, toIdx: 0, target: "farL" },
-        { view: currentViews[2], src: sources[2], from: rects[2], to: rects[1], fromIdx: 2, toIdx: 1, target: "left" },
-        { view: currentViews[3], src: sources[3], from: rects[3], to: rects[2], fromIdx: 3, toIdx: 2, target: "center" },
-        { view: currentViews[4], src: sources[4], from: rects[4], to: rects[3], fromIdx: 4, toIdx: 3, target: "right" },
-        { view: bufferView, src: getCardSrc(currentIndex + 2), from: rightIn, to: rects[4], fromIdx: -1, toIdx: 4, target: "farR" }
+        { view: currentViews[0], src: sources[0], from: startRect(currentViews[0], rects[0]), to: leftOut, fromIdx: 0, toIdx: -1 },
+        { view: currentViews[1], src: sources[1], from: startRect(currentViews[1], rects[1]), to: rects[0], fromIdx: 1, toIdx: 0, target: "farL" },
+        { view: currentViews[2], src: sources[2], from: startRect(currentViews[2], rects[2]), to: rects[1], fromIdx: 2, toIdx: 1, target: "left" },
+        { view: currentViews[3], src: sources[3], from: startRect(currentViews[3], rects[3]), to: rects[2], fromIdx: 3, toIdx: 2, target: "center" },
+        { view: currentViews[4], src: sources[4], from: startRect(currentViews[4], rects[4]), to: rects[3], fromIdx: 4, toIdx: 3, target: "right" },
+        { view: bufferView, src: getCardSrc(currentIndex + 2), from: startRect(bufferView, rightIn), to: rects[4], fromIdx: -1, toIdx: 4, target: "farR" }
       ]
     : [
-        { view: bufferView, src: getCardSrc(currentIndex - 2), from: leftOut, to: rects[0], fromIdx: -1, toIdx: 0, target: "farL" },
-        { view: currentViews[0], src: sources[0], from: rects[0], to: rects[1], fromIdx: 0, toIdx: 1, target: "left" },
-        { view: currentViews[1], src: sources[1], from: rects[1], to: rects[2], fromIdx: 1, toIdx: 2, target: "center" },
-        { view: currentViews[2], src: sources[2], from: rects[2], to: rects[3], fromIdx: 2, toIdx: 3, target: "right" },
-        { view: currentViews[3], src: sources[3], from: rects[3], to: rects[4], fromIdx: 3, toIdx: 4, target: "farR" },
-        { view: currentViews[4], src: sources[4], from: rects[4], to: rightIn, fromIdx: 4, toIdx: -1 }
+        { view: bufferView, src: getCardSrc(currentIndex - 2), from: startRect(bufferView, leftOut), to: rects[0], fromIdx: -1, toIdx: 0, target: "farL" },
+        { view: currentViews[0], src: sources[0], from: startRect(currentViews[0], rects[0]), to: rects[1], fromIdx: 0, toIdx: 1, target: "left" },
+        { view: currentViews[1], src: sources[1], from: startRect(currentViews[1], rects[1]), to: rects[2], fromIdx: 1, toIdx: 2, target: "center" },
+        { view: currentViews[2], src: sources[2], from: startRect(currentViews[2], rects[2]), to: rects[3], fromIdx: 2, toIdx: 3, target: "right" },
+        { view: currentViews[3], src: sources[3], from: startRect(currentViews[3], rects[3]), to: rects[4], fromIdx: 3, toIdx: 4, target: "farR" },
+        { view: currentViews[4], src: sources[4], from: startRect(currentViews[4], rects[4]), to: rightIn, fromIdx: 4, toIdx: -1 }
       ];
 
   return plan;
@@ -542,6 +576,20 @@ function makePlan(direction, rects, currentViews, sources) {
 
 let flowToken = 0;
 let pendingPlan = null;
+let flowTimeoutId = null;
+let activeFlowAnimations = [];
+let activeFlowDirection = 0;
+
+function invalidateFlow() {
+  flowToken += 1;
+  pendingPlan = null;
+  activeFlowAnimations = [];
+  activeFlowDirection = 0;
+  if (flowTimeoutId !== null) {
+    clearTimeout(flowTimeoutId);
+    flowTimeoutId = null;
+  }
+}
 
 // 应用角色重排（只更新槽位映射，不动 DOM 位置）
 function applyRoles(plan) {
@@ -555,27 +603,43 @@ function applyRoles(plan) {
   bufferView = outgoingView;
 }
 
-function playFlow(direction) {
+function playFlow(direction, requestedDuration = null) {
+  const interruptedPlan = pendingPlan;
+  const interruptionSnapshots = interruptedPlan
+    ? new Map(allCardViews.map((view) => [view, snapshotViewMotion(view)]))
+    : null;
+  const duration = requestedDuration || (interruptedPlan ? 260 : 420);
+  activeFlowDirection = direction;
   const token = ++flowToken;
+  if (flowTimeoutId !== null) {
+    clearTimeout(flowTimeoutId);
+    flowTimeoutId = null;
+  }
   cancelViewAnimations();
+  activeFlowAnimations = [];
 
   // 上一轮动画未完成即被打断：先应用其角色重排（内容前进一格），避免打断丢步
-  if (pendingPlan) {
-    applyRoles(pendingPlan);
+  if (interruptedPlan) {
+    applyRoles(interruptedPlan);
     pendingPlan = null;
   }
 
   const currentViews = SLOT_KEYS.map((key) => currentSlotViews[key]);
   const sources = currentViews.map((view) => view.src);
   const rects = SLOT_KEYS.map((key) => getRect(SLOT_ELS[key]));
-  const plan = makePlan(direction, rects, currentViews, sources);
+  centerRotator = currentSlotViews.center.rotator;
+  if (interruptionSnapshots) {
+    interruptionSnapshots.forEach((snapshot, view) => {
+      applyCardVisualState(view, snapshot.visual);
+    });
+  }
+  const plan = makePlan(direction, rects, currentViews, sources, interruptionSnapshots);
   const isFar = (index) => index === 0 || index === 4;
 
-  let leadAnimation = null;
   // 记录中心卡动画终点倾斜，动画结束后用于让弹簧平滑归位（无突变）
   let flowEndTilt = null;
 
-  plan.forEach((item, index) => {
+  plan.forEach((item) => {
     const view = item.view;
     view.setSource(item.src);
 
@@ -584,8 +648,8 @@ function playFlow(direction) {
     if (item.target === "center") {
       flowEndTilt = { tiltX: toPose.tiltX, tiltY: toPose.tiltY };
     }
-    const fromVisual = getCardVisualState(item.fromIdx < 0 ? item.toIdx : item.fromIdx);
-    const toVisual = getCardVisualState(item.toIdx < 0 ? item.fromIdx : item.toIdx);
+    const fromVisual = interruptionSnapshots?.get(view)?.visual ||
+      getCardVisualState(item.fromIdx < 0 ? item.toIdx : item.fromIdx);
     // 动画中中心卡的全息变量由弹簧系统实时驱动（跟随鼠标），
     // 初始直接同步弹簧当前值，避免闪光“动画结束才补上”
     if (item.target === "center") {
@@ -599,21 +663,29 @@ function playFlow(direction) {
 
     const fromFar = isFar(item.fromIdx);
     const toFar = isFar(item.toIdx);
-    const fromOpacity = item.fromIdx < 0 ? 0 : fromFar ? 0.28 : 1;
+    const fromOpacity = interruptionSnapshots?.get(view)?.opacity ||
+      (item.fromIdx < 0 ? 0 : fromFar ? 0.28 : 1);
     const toOpacity = item.toIdx < 0 ? 0 : toFar ? 0.28 : 1;
-    const fromFilter = fromFar ? "blur(2px) brightness(0.6) saturate(0.7)" : "none";
-    const toFilter = toFar ? "blur(2px) brightness(0.6) saturate(0.7)" : "none";
+    const fromFilter = interruptionSnapshots?.get(view)?.filter ||
+      (fromFar ? FAR_CARD_FILTER : NORMAL_CARD_FILTER);
+    const toFilter = toFar ? FAR_CARD_FILTER : NORMAL_CARD_FILTER;
 
     // 关键：卡片常驻舞台，先 JS 定位到目标槽位坐标（逻辑到位），
     // 再用 transform 从起点偏移动画到「目标姿态 transform」——
     // 动画终点即静态状态，二者同一渲染路径，零差异
     view.place(item.to);
     // 卡片已在目标（to）坐标，起点变换需把视觉移回来源（from），即反向变换
-    const f = flyTransform(item.to, item.from);
+    const snapshot = interruptionSnapshots?.get(view);
+    const fromRootTransform = snapshot
+      ? interruptedRootTransform(item.to, snapshot)
+      : (() => {
+          const f = flyTransform(item.to, item.from);
+          return `translate(${f.dx}px, ${f.dy}px) scale(${f.scaleX}, ${f.scaleY}) rotate(${fromPose.rotateZ}deg) translateY(${fromPose.translateY}px)`;
+        })();
 
     const rootAnim = view.root.animate([
       {
-        transform: `translate(${f.dx}px, ${f.dy}px) scale(${f.scaleX}, ${f.scaleY}) rotate(${fromPose.rotateZ}deg) translateY(${fromPose.translateY}px)`,
+        transform: fromRootTransform,
         opacity: fromOpacity,
         filter: fromFilter,
         offset: 0
@@ -624,13 +696,16 @@ function playFlow(direction) {
         filter: toFilter,
         offset: 1
       }
-    ], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
-    if (index === 0) leadAnimation = rootAnim;
+    ], { duration, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+    activeFlowAnimations.push(rootAnim);
 
-    view.rotator.animate([
-      { transform: tiltTransform(fromPose), offset: 0 },
+    const rotatorAnim = view.rotator.animate([
+      { transform: snapshot?.rotatorTransform && snapshot.rotatorTransform !== "none"
+          ? snapshot.rotatorTransform
+          : tiltTransform(fromPose), offset: 0 },
       { transform: tiltTransform(toPose), offset: 1 }
-    ], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+    ], { duration, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+    activeFlowAnimations.push(rotatorAnim);
 
     // 从中心飞出的卡：闪光（.card__shine）、虹彩（.card__shine::after）、
     // 指针打灯（.card__glare）等所有全息渲染效果都由
@@ -638,7 +713,7 @@ function playFlow(direction) {
     // 直接动画这两个变量从当前值平滑归 0，全部图层同步平滑消退，
     // 避免动画结束瞬间闪光/打灯骤然消失造成突兀。
     if (item.fromIdx === 2) {
-      view.rotator.animate([
+      const effectAnim = view.rotator.animate([
         {
           "--effect-intensity": fromVisual["--effect-intensity"] || "0",
           "--pointer-from-center": fromVisual["--pointer-from-center"] || "0"
@@ -647,7 +722,8 @@ function playFlow(direction) {
           "--effect-intensity": "0",
           "--pointer-from-center": "0"
         }
-      ], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+      ], { duration, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" });
+      activeFlowAnimations.push(effectAnim);
     }
   });
 
@@ -662,11 +738,17 @@ function playFlow(direction) {
     if (settled) return;
     settled = true;
     if (token !== flowToken) return;
+    if (flowTimeoutId !== null) {
+      clearTimeout(flowTimeoutId);
+      flowTimeoutId = null;
+    }
     pendingPlan = null;
     applyRoles(plan);
     // 卡片已在目标槽位坐标（place 过），动画终点 transform 与静态 transform 相同；
     // 取消动画残留并用静态渲染精确落定，保证与动画最后帧无缝
     cancelViewAnimations();
+    activeFlowAnimations = [];
+    activeFlowDirection = 0;
     SLOT_KEYS.forEach((key) => renderViewStatic(key, currentSlotViews[key]));
     bufferView.root.style.visibility = "hidden";
     currentCardSrc = currentSlotViews.center.src;
@@ -681,48 +763,121 @@ function playFlow(direction) {
     syncCenterView();
     startAnimation();
     setActivePreset(presetButtons[currentIndex]);
+    flushPendingWheelStep();
   };
 
-  if (leadAnimation) {
-    leadAnimation.onfinish = finish;
-  } else {
-    finish();
-  }
+  // 所有卡片的 root/rotator/全息变量动画都结束后再切换到静态状态。
+  // 避免以第一张卡为完成信号时，其余小卡还差一帧就被 cancel，产生偶发闪烁。
+  const completionAnimations = [...activeFlowAnimations];
+  if (completionAnimations.length > 0) {
+    Promise.allSettled(completionAnimations.map((animation) => animation.finished)).then(finish);
+  } else finish();
   // 兜底：动画时长后仍未提交则强制 finish（旧轮 token 不匹配会自动忽略）
-  setTimeout(finish, 500);
+  flowTimeoutId = setTimeout(() => {
+    flowTimeoutId = null;
+    finish();
+  }, duration + 80);
 }
 
-function switchCard(direction) {
+function switchCard(direction, duration = null) {
   currentIndex = wrapIndex(currentIndex + direction);
-  updateCarousel(direction);
+  updateCarousel(direction, false, duration);
 }
 
 let scrollAccumulator = 0;
 const SCROLL_STEP = 80;
-const CLICK_STEP = 50;
+const WHEEL_DISPATCH_INTERVAL_MS = 70;
+const WHEEL_FLOW_DURATION_MS = 240;
+const WHEEL_IDLE_RESET_MS = 120;
+let pendingWheelDirection = 0;
+let pendingAfterFlowDirection = 0;
+let wheelDispatchTimer = null;
+let lastWheelDispatchAt = -Infinity;
+let wheelIdleTimer = null;
+
+function resetWheelInput() {
+  scrollAccumulator = 0;
+  pendingWheelDirection = 0;
+  pendingAfterFlowDirection = 0;
+  lastWheelDispatchAt = -Infinity;
+  if (wheelDispatchTimer !== null) {
+    clearTimeout(wheelDispatchTimer);
+    wheelDispatchTimer = null;
+  }
+  if (wheelIdleTimer !== null) {
+    clearTimeout(wheelIdleTimer);
+    wheelIdleTimer = null;
+  }
+}
+
+function dispatchWheelStep() {
+  wheelDispatchTimer = null;
+  if (pendingWheelDirection === 0) return;
+  const direction = pendingWheelDirection;
+  pendingWheelDirection = 0;
+  lastWheelDispatchAt = performance.now();
+
+  if (pendingPlan) {
+    // 同向输入直接加速当前过渡，不追加后续动画；反向输入只保留一次反转。
+    pendingAfterFlowDirection = direction === activeFlowDirection ? 0 : direction;
+    activeFlowAnimations.forEach((animation) => {
+      animation.playbackRate = Math.max(animation.playbackRate, 4);
+    });
+    return;
+  }
+
+  switchCard(direction, WHEEL_FLOW_DURATION_MS);
+}
+
+function flushPendingWheelStep() {
+  if (pendingPlan || pendingAfterFlowDirection === 0) return;
+  const direction = pendingAfterFlowDirection;
+  pendingAfterFlowDirection = 0;
+  lastWheelDispatchAt = performance.now();
+  switchCard(direction, WHEEL_FLOW_DURATION_MS);
+}
+
+function scheduleWheelStep(direction) {
+  // 高频滚轮只保留最新方向，不排队积压；最多每 90ms 重定向一次当前动画。
+  pendingWheelDirection = direction;
+  if (wheelDispatchTimer !== null) return;
+
+  const elapsed = performance.now() - lastWheelDispatchAt;
+  const delay = Math.max(0, WHEEL_DISPATCH_INTERVAL_MS - elapsed);
+  if (delay === 0) dispatchWheelStep();
+  else wheelDispatchTimer = setTimeout(dispatchWheelStep, delay);
+}
+
 card.addEventListener("wheel", (event) => {
   event.preventDefault();
   let delta = event.deltaY;
   if (event.deltaMode === 1) delta *= 16;
   else if (event.deltaMode === 2) delta *= window.innerHeight;
-  const direction = delta > 0 ? 1 : -1;
-
-  if (Math.abs(delta) >= CLICK_STEP) {
-    scrollAccumulator = 0;
-    switchCard(direction);
-    return;
-  }
 
   scrollAccumulator += delta;
-  const steps = Math.floor(Math.abs(scrollAccumulator) / SCROLL_STEP);
+  clearTimeout(wheelIdleTimer);
+  wheelIdleTimer = setTimeout(() => {
+    scrollAccumulator = 0;
+    wheelIdleTimer = null;
+    activeFlowAnimations.forEach((animation) => {
+      animation.playbackRate = Math.max(animation.playbackRate, 5);
+    });
+  }, WHEEL_IDLE_RESET_MS);
+
+  const steps = Math.trunc(scrollAccumulator / SCROLL_STEP);
   if (steps === 0) return;
-  scrollAccumulator -= direction * steps * SCROLL_STEP;
-  currentIndex = wrapIndex(currentIndex + direction * steps);
-  updateCarousel(direction, steps > 1);
+  scrollAccumulator -= steps * SCROLL_STEP;
+  scheduleWheelStep(Math.sign(steps));
 }, { passive: false });
 
-SLOT_ELS.left.addEventListener("click", () => switchCard(-1));
-SLOT_ELS.right.addEventListener("click", () => switchCard(1));
+SLOT_ELS.left.addEventListener("click", () => {
+  resetWheelInput();
+  switchCard(-1);
+});
+SLOT_ELS.right.addEventListener("click", () => {
+  resetWheelInput();
+  switchCard(1);
+});
 
 // 两侧小卡悬停动态效果（v3：卡片常驻舞台，由槽位 hover 驱动对应舞台卡片）
 function bindSideHover(slotKey) {
@@ -748,6 +903,24 @@ function bindSideHover(slotKey) {
 }
 bindSideHover("left");
 bindSideHover("right");
+
+// 舞台是 fixed，槽位却属于正常文档流；窗口缩放或页面滚动后，必须重新读取
+// 视口坐标，否则常驻舞台的卡片会留在旧位置。用 RAF 合并同一帧内的多次事件。
+let layoutFrameId = null;
+function scheduleLayoutSync() {
+  if (layoutFrameId !== null) return;
+  layoutFrameId = requestAnimationFrame(() => {
+    layoutFrameId = null;
+    commitFlow();
+  });
+}
+
+window.addEventListener("resize", scheduleLayoutSync, { passive: true });
+window.addEventListener("scroll", scheduleLayoutSync, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", scheduleLayoutSync, { passive: true });
+  window.visualViewport.addEventListener("scroll", scheduleLayoutSync, { passive: true });
+}
 
 // 初始渲染：五个槽位此时已经挂载了同一种 CardView。
 commitFlow();

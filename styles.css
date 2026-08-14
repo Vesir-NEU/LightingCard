@@ -45,6 +45,8 @@ main {
   transform-style: preserve-3d;
   transform-origin: center center;
   will-change: transform, opacity, filter;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .card__rotator {
@@ -69,6 +71,8 @@ main {
   transform: rotateY(var(--tilt-left-right)) rotateX(var(--tilt-up-down));
   transform-origin: center;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42), 0 4px 12px rgba(0, 0, 0, 0.34);
 }
 
@@ -83,6 +87,8 @@ main {
 .card__front {
   display: grid;
   overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .card__front img {

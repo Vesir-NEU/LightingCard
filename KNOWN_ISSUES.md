@@ -1,7 +1,7 @@
 # Lighting Card 项目 — 待修复问题记录
 
-> 首次记录：2026-08-09 ｜ 更新：2026-08-10（渲染架构已重构）
-> 状态：**部分修复，仍有待处理项**
+> 首次记录：2026-08-09 ｜ 更新：2026-08-14（常驻舞台与中断连续性优化）
+> 状态：**核心问题已修复，仍需真机确认**
 > 记录人：GitHub Copilot（与用户共同排查）
 
 ---
@@ -15,28 +15,47 @@
 
 ---
 
-## ✅ 渲染架构已重构（2026-08-10）——旧问题大概率已解决
+## ✅ 统一渲染架构（2026-08-14）
 
-**旧架构**：动画时隐藏真实卡片，用 6 个「复制图片的流动层」（只含 img 无全息）做动画 → 导致复制品与真实卡画质/对齐/闪烁差异（即旧问题 1/2/3）。
+**旧架构**：动画时隐藏真实卡片，用复制图片的流动层做动画 → 导致复制品与真实卡画质、对齐、闪烁效果不一致。
 
-**新架构（FLIP + CardView 角色重排）**：
-- `CardView` 类：每张卡统一含 `root/rotator/front/img/shine/glare`（完整全息结构）
-- 5 个槽位（farL/left/center/right/farR）各持有自己的 CardView，另有 1 个 `bufferView` 做进入卡
-- 动画 = **卡片本体 FLIP**：`moveToStage()` 把真实 CardView 移到全屏 `card-stage`，用 Web Animations 从 from-rect 飞到 to-rect，结束后 `mount()` 回新槽位（角色重排，卡片带内容移动）
-- `CSS.registerProperty` 注册全息 CSS 变量（`--effect-intensity` 等），使 WAAPI 可连续插值
-- 不再创建第二套卡片节点 → 从根本消除画质/对齐/闪烁问题
+**当前架构（常驻舞台 + CardView 角色重排）**：
+- 6 个 `CardView` 始终挂在固定的 `card-stage`，槽位只负责提供布局位置、点击和悬停事件。
+- 每张卡都统一含 `root/rotator/front/img/shine/glare`，静态显示和动画显示使用同一套节点与渲染层。
+- `place()` 使用槽位的视口坐标定位卡片；窗口缩放、页面滚动和移动端视口变化会触发一次合并后的重新布局。
+- 动画中断时先读取卡片当前的矩形、根变换、倾斜矩阵和全息变量，再从真实当前状态继续下一段 FLIP，避免从完整槽位起点重新跳播。
+- `CSS.registerProperty` 注册全息 CSS 变量（`--effect-intensity` 等），使 WAAPI 可以连续插值。
+- `flowToken`、`pendingPlan` 和可取消的兜底计时器共同保证旧动画回调不会污染新状态。
 
 **已验证（自动化）**：
 - ✅ 初始渲染：5 槽位 + 1 buffer，内容顺序正确
-- ✅ 单次 FLIP：动画中 6 张真实卡全部移入舞台同步移动（18 个动画运行），结束 mount 回槽位、角色重排正确
+- ✅ 单次 FLIP：6 张真实卡在舞台上同步移动，结束后角色重排正确
+- ✅ 快速打断：从中断瞬间的实际位置、倾斜和全息状态继续播放
+- ✅ 响应式布局：缩放、滚动和移动端 visual viewport 变化后重新对齐
 - ✅ 全息效果在动画中保留（每张卡都是真实卡）
-- ⚠️ 快速滚动打断有 bug（见下「问题 4」）
 
 **待真机确认**：旧问题 1（整体黑屏）、2（模糊↔清晰画质切换）、3（中心对齐）是否已被新架构彻底解决——新架构理论上去掉了这些根源，需真实浏览器验证。
 
 ---
 
 ## 待修复问题（按优先级）
+
+### 问题 6：滚动时两侧小卡偶发闪烁 ✅ 已修复（2026-08-14）
+
+**现象**：连续滚动过程中，左侧或右侧小卡偶尔出现一帧透明、亮度突变或重新绘制。
+
+**根因与修复**：
+
+1. 普通卡使用 `filter: none`，远景卡使用 blur/brightness/saturate；切换时浏览器可能临时销毁并重建滤镜合成层 → 普通状态也改用等价的 `blur(0px) brightness(1) saturate(1)`，让整个动画始终使用同一条滤镜管线。
+2. 旧逻辑以第一张卡的动画完成作为整组结束信号，其他小卡可能还差一帧就被 `cancel()` → 改为等待本轮全部 root、rotator 和全息变量动画 `Promise.allSettled()` 后再落定静态状态。
+3. `setSource()` 会重复给未变化的图片设置相同 `src` → 相同资源直接跳过，并给图片启用异步解码，减少无意义重绘。
+4. 为卡片根节点、倾斜层和正面层补充 `backface-visibility: hidden`，降低 3D 合成过程中的背面闪烁。
+
+**验证（2026-08-14）**：自动化连续 20 次正向、12 次反向滚轮后，始终保持 5 张可见卡 + 1 张隐藏缓冲卡；两侧滤镜和透明度状态正确，控制台无错误。
+
+**相关代码**：`script.js` → `CardView.setSource()` / `NORMAL_CARD_FILTER` / `playFlow()` 完成同步；`styles.css` → `.card-view` / `.card__rotator` / `.card__front`
+
+---
 
 ### 问题 5：从中心飞出的卡，全息效果（闪光/打灯/虹彩）动画结束瞬间突变 ✅ 已修复（2026-08-10）
 
@@ -52,21 +71,25 @@
 
 ---
 
-### 问题 4：快速滚动打断时状态卡死/错位 ✅ 已修复（2026-08-10）
+### 问题 4：快速滚动打断时状态卡死、错位或跳动 ✅ 已修复（2026-08-14）
 
 **现象**：动画进行中（420ms 内）再次滚动触发打断，最终卡片卡在舞台（`stage=6, slot=0`）或中心卡与 `currentIndex` 错位一格（每次滚动 +1 偏差）。
 
-**三个根因与修复**：
+**根因与修复**：
 
-1. **完成回调丢失（卡死）**：`playFlow` 末尾用 `firstAnimation.finished.then(finish)`，打断时 `cancelViewAnimations()` 使旧动画 `finished` promise reject，新动画回调竞态丢失 → 改为 `leadAnimation.onfinish = finish`（cancel 不触发 onfinish，只有正常完成触发）+ `setTimeout(finish, 500)` 兜底 + `settled` 防重入 + `token` 校验。
+1. **完成回调竞态（卡死）**：取消动画时使旧完成 promise 失效 → 使用 `onfinish`、可取消兜底计时器、`settled` 防重入和 `flowToken` 校验。
 
-2. **打断丢步（内容不回退）**：打断时 `restoreSlotViews()` 把卡片回退到动画前槽位，导致每轮打断动画原地重放 → 提取 `applyRoles(plan)` 角色重排函数，打断时先应用上一轮未提交的 `pendingPlan`（内容前进一格）再重建。
+2. **打断丢步（内容不回退）**：打断时先应用上一轮未提交的 `pendingPlan`，保持内容角色已经前进一格。
 
-3. **索引偏移一格（+3 应为 +2）**：`makePlan` 里 buffer 卡（新进入 farR/farL）的 src 用 `getCardSrc(currentIndex ± 3)`，但 `currentIndex` 已是目标中心，新 farR 应为 **+2**（-2）→ 修正为 `±2`。这个 bug 导致每次滚动 farR 错位一格、连续滚动中心 +1 偏差。
+3. **索引偏移一格（+3 应为 +2）**：buffer 卡使用目标中心的 `±2`，避免远景卡错位。
 
-**验证（自动化）**：慢速 4 步、正向/反向/混合快速打断，center 均与 `currentIndex` 精确匹配，槽位序列连续无跳格。
+4. **视觉跳动**：旧逻辑取消后重新从完整槽位矩形开始 → 打断时读取每张卡当前的 `getBoundingClientRect()`、根变换、rotator 倾斜矩阵及全息变量，再从该真实状态计算新的 FLIP 起点。
 
-**相关代码**：`script.js` → `playFlow()` / `applyRoles()` / `makePlan()`
+5. **快速滚轮重复打断/动画积压**：一次触控板滑动会连续产生多个 `wheel` 事件。逐帧重建 FLIP 会导致卡片挤压跳动，顺序队列又会在停止滚动后继续播放。当前改为“最新输入优先”：70ms 内的高频事件合并，同向输入直接把当前动画加速完成而不追加任务，反向输入只保留一次反转；滚轮空闲 120ms 后进一步加速收尾。
+
+**验证（2026-08-14）**：自动化连续发送 8 次快速正向滚轮，输入停止后约 85ms 落定；动画中快速正向再反向，约 186ms 落定并回到正确卡牌。两组测试均无控制台错误，动画中卡片轨迹保持连续。
+
+**相关代码**：`script.js` → `playFlow()` / `applyRoles()` / `makePlan()` / `scheduleWheelStep()` / `dispatchWheelStep()` / `flushPendingWheelStep()`
 
 ---
 
@@ -79,7 +102,7 @@
 - 新架构动画的就是真实卡（无复制品画质差异），理论上已解决 → **待真机确认**
 
 ### 问题 3（旧）：中心卡牌对不齐
-- 新架构用真实卡片 FLIP（`getRect` offset 坐标 + 本体动画），对齐由浏览器布局保证 → **待真机确认**
+- 新架构用真实卡片 FLIP（`getBoundingClientRect()` 视口坐标 + 本体动画），对齐由浏览器布局保证 → **待真机确认**
 
 ---
 
@@ -87,9 +110,10 @@
 
 | 功能 | 位置 |
 |------|------|
-| CardView 类（卡片本体） | `script.js` → `class CardView` |
+| CardView 类（卡片本体） | `script.js` → `class CardView` / `place()` |
 | 槽位 + 舞台 | `script.js` → `slotViews` / `cardStage` |
-| FLIP 流转动画 | `script.js` → `playFlow()` / `makePlan()` / `moveToStage()` / `mount()` |
-| 完成回调 | `script.js` → `playFlow` 末尾 `firstAnimation.finished.then(finish)` ⚠️ bug 位置 |
+| FLIP 流转动画 | `script.js` → `playFlow()` / `makePlan()` / `snapshotViewMotion()` |
+| 响应式重排 | `script.js` → `getRect()` / `scheduleLayoutSync()` |
+| 完成回调 | `script.js` → `invalidateFlow()` / `playFlow()` 末尾 |
 | 全息变量注册 | `script.js` → `CSS.registerProperty` |
 | 样式 | `styles.css` → `.card-view` / `.card-stage` / `.card__rotator` 等 |
